@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#eef0f3" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<title>Laufkalender</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+  :root {
+    --accent: #ff5a36;
+    --accent2: #ff3e6c;
+    --accent-dark: #e2452b;
+    --accent-tint: rgba(255,90,54,.12);
+    --bg: #eef0f3;
+    --card: #ffffff;
+    --glass: rgba(255,255,255,.78);
+    --glass-strong: rgba(255,255,255,.92);
+    --glass-border: rgba(255,255,255,.5);
+    --text: #14161a;
+    --muted: #6b7280;
+    --line: rgba(20,22,26,.08);
+    --shadow: 0 12px 32px rgba(20,22,26,.14), 0 2px 8px rgba(20,22,26,.06);
+    --shadow-sm: 0 4px 14px rgba(20,22,26,.10);
+    --r-lg: 22px;
+    --r-md: 16px;
+    --ease: cubic-bezier(.32,.72,0,1);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #000000;
+      --card: #1c1d20;
+      --glass: rgba(30,31,35,.68);
+      --glass-strong: rgba(36,37,41,.92);
+      --glass-border: rgba(255,255,255,.08);
+      --text: #f2f3f5;
+      --muted: #989ba3;
+      --line: rgba(255,255,255,.08);
+      --shadow: 0 12px 32px rgba(0,0,0,.55), 0 2px 8px rgba(0,0,0,.35);
+      --shadow-sm: 0 4px 14px rgba(0,0,0,.4);
+      --accent-tint: rgba(255,90,54,.18);
+    }
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif; color: var(--text); background: var(--bg); overscroll-behavior: none; }
+  #app { position: fixed; inset: 0; overflow: hidden; }
+
+  /* Full-bleed map with floating panels on top */
+  #map { position: absolute; inset: 0; z-index: 1; background: var(--bg); }
+  #map .leaflet-control-zoom { border: none !important; box-shadow: var(--shadow-sm) !important; border-radius: 12px !important; overflow: hidden; margin-top: 128px !important; }
+  #map .leaflet-control-zoom a { background: var(--glass-strong) !important; color: var(--text) !important; backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-bottom: 1px solid var(--line) !important; }
+
+  .glass {
+    background: var(--glass);
+    -webkit-backdrop-filter: blur(22px) saturate(180%);
+    backdrop-filter: blur(22px) saturate(180%);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--shadow);
+  }
+
+  /* Top overlay: brand bar + filters */
+  .topbar {
+    position: absolute; top: 0; left: 0; right: 0; z-index: 500;
+    padding: calc(env(safe-area-inset-top) + 10px) 12px 0;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .brandbar {
+    border-radius: var(--r-lg);
+    padding: 10px 14px; display: flex; align-items: center; gap: 10px;
+  }
+  .brandbar .logo {
+    width: 34px; height: 34px; border-radius: 11px; font-size: 18px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    display: flex; align-items: center; justify-content: center; flex: 0 0 auto;
+    box-shadow: 0 3px 10px rgba(255,62,108,.35);
+  }
+  .brandbar h1 { font-size: 16px; margin: 0; font-weight: 800; letter-spacing: -.2px; flex: 1; }
+  .brandbar .count { font-size: 12px; background: var(--accent-tint); color: var(--accent); padding: 5px 11px; border-radius: 20px; font-weight: 700; }
+
+  .filters { border-radius: var(--r-lg); padding: 12px 14px; }
+  .filter-row + .filter-row { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+  .filter-label { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; font-weight: 700; margin-bottom: 8px; color: var(--muted); }
+  .filter-label span.val { color: var(--accent); font-weight: 800; }
+  input[type=range] {
+    width: 100%; height: 22px; -webkit-appearance: none; appearance: none; background: transparent;
+  }
+  input[type=range]::-webkit-slider-runnable-track {
+    height: 6px; border-radius: 4px;
+    background: linear-gradient(to right, var(--accent) 0%, var(--accent) var(--pct,50%), var(--line) var(--pct,50%), var(--line) 100%);
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 22px; height: 22px; border-radius: 50%; background: #fff;
+    box-shadow: 0 2px 8px rgba(0,0,0,.28), 0 0 0 1px rgba(0,0,0,.04); margin-top: -8px; cursor: pointer;
+  }
+  .chips { display: flex; gap: 7px; overflow-x: auto; padding-bottom: 2px; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip {
+    flex: 0 0 auto; padding: 7px 14px; border-radius: 20px; border: 1px solid var(--line);
+    background: rgba(127,127,127,.08); font-size: 13px; font-weight: 700; color: var(--muted); cursor: pointer; white-space: nowrap;
+    transition: transform .15s var(--ease), background .15s, color .15s, border-color .15s;
+  }
+  .chip:active { transform: scale(.94); }
+  .chip.active { background: linear-gradient(135deg, var(--accent), var(--accent2)); border-color: transparent; color: #fff; box-shadow: 0 4px 12px rgba(255,62,108,.35); }
+
+  /* Custom marker */
+  .pin {
+    background: linear-gradient(135deg, var(--accent), var(--accent2)); width: 30px; height: 30px; border-radius: 50% 50% 50% 0;
+    transform: rotate(-45deg); border: 2.5px solid #fff; box-shadow: 0 3px 10px rgba(20,22,26,.35);
+    display: flex; align-items: center; justify-content: center;
+    animation: pin-in .35s var(--ease) backwards;
+  }
+  .pin span { transform: rotate(45deg); font-size: 13px; }
+  .pin.me {
+    background: #2563eb; border-radius: 50%; width: 18px; height: 18px; border: 3px solid #fff;
+    box-shadow: 0 0 0 6px rgba(37,99,235,.22), 0 2px 8px rgba(0,0,0,.3); animation: none;
+  }
+  @keyframes pin-in { from { transform: rotate(-45deg) scale(0); opacity: 0; } to { transform: rotate(-45deg) scale(1); opacity: 1; } }
+
+  /* Bottom sheet — list */
+  .sheet {
+    position: absolute; left: 0; right: 0; bottom: 0; z-index: 450;
+    border-radius: 22px 22px 0 0;
+    max-height: 44%; display: flex; flex-direction: column;
+    transition: max-height .38s var(--ease);
+    touch-action: none;
+  }
+  .sheet.expanded { max-height: calc(100% - var(--topbar-h, 300px) - 14px); }
+  .sheet .grip-area { flex: 0 0 auto; padding-top: 8px; cursor: grab; }
+  .sheet .grip { width: 36px; height: 5px; background: var(--line); border-radius: 3px; margin: 0 auto 2px; }
+  .sheet .sheet-head { padding: 6px 18px 10px; font-size: 12.5px; color: var(--muted); font-weight: 700; letter-spacing: .1px; }
+  .list { overflow-y: auto; padding: 2px 12px calc(env(safe-area-inset-bottom) + 14px); -webkit-overflow-scrolling: touch; touch-action: pan-y; }
+  .event {
+    display: flex; gap: 12px; padding: 11px 10px; border-radius: 16px; cursor: pointer; align-items: center;
+    transition: background .15s, transform .15s var(--ease);
+    animation: row-in .3s var(--ease) backwards;
+  }
+  @keyframes row-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+  .event:active { background: rgba(127,127,127,.10); transform: scale(.985); }
+  .event + .event { border-top: 1px solid var(--line); }
+  .event .date-badge {
+    flex: 0 0 auto; width: 50px; text-align: center; border-radius: 13px; padding: 6px 0 7px;
+    background: var(--accent-tint);
+  }
+  .event .date-badge .wd { font-size: 9.5px; font-weight: 800; color: var(--accent); text-transform: uppercase; opacity: .85; letter-spacing: .3px; }
+  .event .date-badge .d { font-size: 19px; font-weight: 800; color: var(--accent); line-height: 1.1; }
+  .event .date-badge .m { font-size: 10px; font-weight: 700; color: var(--accent); text-transform: uppercase; opacity: .85; }
+  .event .info { flex: 1; min-width: 0; }
+  .event .info .name { font-size: 15px; font-weight: 700; margin: 0 0 2px; letter-spacing: -.1px; }
+  .event .info .meta { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .event .dist { flex: 0 0 auto; font-size: 12px; font-weight: 700; color: var(--muted); text-align: right; }
+  .event .dist .arrow { color: var(--line); font-size: 13px; display: block; margin-top: 2px; }
+  .empty { text-align: center; color: var(--muted); padding: 34px 24px; font-size: 14px; line-height: 1.5; }
+  .empty .ico { font-size: 30px; display: block; margin-bottom: 10px; }
+
+  /* Detail modal */
+  .overlay {
+    position: fixed; inset: 0; background: rgba(10,10,12,.44); z-index: 900; opacity: 0; pointer-events: none;
+    transition: opacity .25s var(--ease); display: flex; align-items: flex-end; justify-content: center;
+    -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px);
+  }
+  .overlay.show { opacity: 1; pointer-events: auto; }
+  .detail {
+    background: var(--glass-strong); -webkit-backdrop-filter: blur(30px) saturate(180%); backdrop-filter: blur(30px) saturate(180%);
+    width: 100%; max-width: 520px; border-radius: 26px 26px 0 0;
+    padding: 18px 20px calc(env(safe-area-inset-bottom) + 24px); transform: translateY(100%); transition: transform .32s var(--ease);
+    max-height: 88%; overflow-y: auto; border: 1px solid var(--glass-border); border-bottom: none;
+  }
+  .overlay.show .detail { transform: translateY(0); }
+  .detail .close {
+    float: right; font-size: 18px; color: var(--muted); background: rgba(127,127,127,.14); border: none;
+    width: 30px; height: 30px; border-radius: 50%; cursor: pointer; line-height: 1;
+  }
+  .detail .close:active { transform: scale(.9); }
+  .detail h2 { margin: 6px 40px 4px 0; font-size: 21px; font-weight: 800; letter-spacing: -.3px; line-height: 1.25; }
+  .detail .sub { color: var(--muted); font-size: 13.5px; margin-bottom: 16px; font-weight: 600; }
+  .detail .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 6px; }
+  .detail .stat { background: rgba(127,127,127,.08); border-radius: 16px; padding: 12px 14px; }
+  .detail .stat .ico { font-size: 16px; margin-bottom: 6px; display: block; }
+  .detail .stat .k { color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .3px; }
+  .detail .stat .v { font-weight: 800; font-size: 14.5px; margin-top: 2px; }
+  .detail .tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 16px 0 4px; }
+  .detail .tag { background: var(--accent-tint); color: var(--accent); font-size: 12px; font-weight: 700; padding: 5px 12px; border-radius: 16px; }
+  .detail .desc { font-size: 14.5px; line-height: 1.55; color: var(--text); opacity: .82; padding: 14px 0 6px; }
+  .detail .btn {
+    display: block; text-align: center; background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #fff; text-decoration: none;
+    padding: 15px; border-radius: 16px; font-weight: 800; font-size: 15px; margin-top: 10px;
+    box-shadow: 0 8px 20px rgba(255,62,108,.35); transition: transform .15s var(--ease);
+  }
+  .detail .btn:active { transform: scale(.97); }
+
+  .locate {
+    position: absolute; right: 14px; z-index: 460; bottom: calc(44% + 14px);
+    width: 46px; height: 46px; border-radius: 50%; border: none;
+    font-size: 19px; cursor: pointer; display: flex; align-items: center; justify-content: center;
+    transition: bottom .38s var(--ease), transform .15s var(--ease);
+  }
+  .locate:active { transform: scale(.9); }
+  .locate.up { bottom: calc(100% - var(--topbar-h, 300px)); }
+
+  .leaflet-popup-content-wrapper { border-radius: 14px; background: var(--glass-strong); backdrop-filter: blur(16px); color: var(--text); }
+  .leaflet-popup-content { margin: 10px 12px; font-weight: 700; font-size: 13px; }
+  .leaflet-popup-tip { background: var(--glass-strong); }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="map"></div>
+
+  <div class="topbar">
+    <div class="brandbar glass">
+      <div class="logo">🏃</div>
+      <h1>Laufkalender</h1>
+      <div class="count" id="count">–</div>
+    </div>
+    <div class="filters glass">
+      <div class="filter-row">
+        <div class="filter-label">Umkreis <span class="val" id="radiusVal">50 km</span></div>
+        <input type="range" id="radius" min="5" max="500" step="5" value="50">
+      </div>
+      <div class="filter-row">
+        <div class="chips" id="typeChips"></div>
+      </div>
+    </div>
+  </div>
+
+  <button class="locate glass" id="locateBtn" title="Mein Standort">📍</button>
+
+  <div class="sheet glass" id="sheet">
+    <div class="grip-area" id="gripArea"><div class="grip"></div></div>
+    <div class="sheet-head" id="sheetHead">Events in der Nähe</div>
+    <div class="list" id="list"></div>
+  </div>
+</div>
+
+<div class="overlay" id="overlay">
+  <div class="detail" id="detail"></div>
+</div>
+
+<script>
+// ---------- Deutsche Laufevents 2026 ----------
+// Kuratiert & Termine gegengeprüft mit dem offiziellen DLV-Laufkalender (laufen.de)
+// sowie den jeweiligen Veranstalter-Websites. Stand: 22.07.2026.
+// Startgeld & Teilnehmerzahlen sind Richtwerte (können je nach Anmeldezeitpunkt/Kontingent abweichen).
+const EVENTS = [
+  { id:1,  name:"BMW BERLIN-MARATHON", city:"Berlin", lat:52.5145, lng:13.3501, date:"2026-09-27", types:["Marathon"], distances:["42,2 km"], price:"ab 149 €", participants:"~55.000", website:"https://www.bmw-berlin-marathon.com", desc:"Der schnellste Marathon der Welt und Schauplatz zahlreicher Weltrekorde. Flacher Kurs durch die Hauptstadt, vorbei am Brandenburger Tor ins Ziel." },
+  { id:2,  name:"Haspa Marathon Hamburg", city:"Hamburg", lat:53.5605, lng:9.9876, date:"2026-04-26", types:["Marathon","Halbmarathon","10 km"], distances:["42,2 km","21,1 km","10 km"], price:"ab 99 €", participants:"~30.000", website:"https://www.haspa-marathon-hamburg.de", desc:"Deutschlands größter Frühjahrsmarathon. Stimmungsvoller Kurs entlang der Alster und durch die Speicherstadt." },
+  { id:3,  name:"Mainova Frankfurt Marathon", city:"Frankfurt am Main", lat:50.1109, lng:8.6821, date:"2026-10-25", types:["Marathon"], distances:["42,2 km"], price:"ab 109 €", participants:"~25.000", website:"https://www.frankfurt-marathon.com", desc:"Zieleinlauf im legendären Festhallen-Zielkanal mit Musik und Lichtshow – ein Gänsehaut-Finish." },
+  { id:4,  name:"generali Köln Marathon", city:"Köln", lat:50.9375, lng:6.9603, date:"2026-10-04", types:["Marathon","Halbmarathon","Staffel"], distances:["42,2 km","21,1 km","Staffel"], price:"ab 89 €", participants:"~28.000", website:"https://www.koeln-marathon.de", desc:"Rheinmetropolen-Feeling mit Zieleinlauf am Dom. Bekannt für die beste Zuschauerstimmung Deutschlands." },
+  { id:5,  name:"München Marathon", city:"München", lat:48.1731, lng:11.5468, date:"2026-10-11", types:["Marathon","Halbmarathon","10 km"], distances:["42,2 km","21,1 km","10 km"], price:"ab 95 €", participants:"~20.000", website:"https://www.muenchenmarathon.de", desc:"2026 mit neuer Streckenführung durch Marienplatz und Werksviertel, Zieleinlauf im Olympiapark." },
+  { id:6,  name:"Stuttgart-Lauf", city:"Stuttgart", lat:48.7758, lng:9.1829, date:"2026-05-17", types:["10 km","5 km"], distances:["10 km","5 km"], price:"ab 29 €", participants:"~12.000", website:"https://www.stuttgart-lauf.de", desc:"Beliebter City-Lauf mit welligem Profil durch die Stuttgarter Innenstadt und den Schlossgarten." },
+  { id:7,  name:"GutsMuths-Rennsteiglauf", city:"Schmiedefeld (Thüringen)", lat:50.5686, lng:10.9270, date:"2026-05-09", types:["Ultra","Marathon","Halbmarathon"], distances:["72,7 km","42,2 km","21,1 km"], price:"ab 55 €", participants:"~14.000", website:"https://www.rennsteiglauf.de", desc:"Europas größter Crosslauf über den historischen Rennsteig-Kamm. Anspruchsvolle Höhenmeter und Wald pur." },
+  { id:8,  name:"Generali Berliner Halbmarathon", city:"Berlin", lat:52.5146, lng:13.3502, date:"2026-03-29", types:["Halbmarathon"], distances:["21,1 km"], price:"ab 69 €", participants:"~40.000", website:"https://www.generali-berliner-halbmarathon.de", desc:"Frühjahrsklassiker seit 1981 auf der Straße des 17. Juni zwischen Brandenburger Tor und Siegessäule." },
+  { id:9,  name:"Freiburg-Marathon", city:"Freiburg im Breisgau", lat:47.9990, lng:7.8421, date:"2026-04-12", types:["Marathon","Halbmarathon","Viertelmarathon"], distances:["42,2 km","21,1 km","10,5 km"], price:"ab 69 €", participants:"~11.000", website:"https://www.mein-freiburgmarathon.de", desc:"Frühlingslauf am Rande des Schwarzwalds mit Zieleinlauf im Fußballstadion." },
+  { id:10, name:"HAJ Marathon Hannover", city:"Hannover", lat:52.3759, lng:9.7320, date:"2026-04-12", types:["Marathon","Halbmarathon","10 km","Staffel"], distances:["42,2 km","21,1 km","10 km","Staffel"], price:"ab 75 €", participants:"~17.000", website:"https://www.marathon-hannover.de", desc:"Flacher, schneller Kurs rund um den Maschsee – ideal für Bestzeiten." },
+  { id:11, name:"Dresden Marathon", city:"Dresden", lat:51.0504, lng:13.7373, date:"2026-10-25", types:["Marathon","Halbmarathon","10 km"], distances:["42,2 km","21,1 km","10 km"], price:"ab 69 €", participants:"~9.000", website:"https://www.dresden-marathon.com", desc:"Barocke Kulisse an der Elbe, vorbei an Frauenkirche und Semperoper." },
+  { id:12, name:"Leipzig Marathon", city:"Leipzig", lat:51.3397, lng:12.3731, date:"2026-04-19", types:["Marathon","Halbmarathon","10 km"], distances:["42,2 km","21,1 km","10 km"], price:"ab 65 €", participants:"~8.000", website:"https://www.leipzigmarathon.de", desc:"Traditionslauf durch die Messestadt mit Start und Ziel am Sportforum." },
+  { id:13, name:"Deutsche Post Marathon Bonn", city:"Bonn", lat:50.7374, lng:7.0982, date:"2026-04-19", types:["Marathon","Halbmarathon","Staffel"], distances:["42,2 km","21,1 km","Staffel"], price:"ab 72 €", participants:"~9.000", website:"https://www.deutschepostmarathonbonn.de", desc:"Rheinuferlauf durch die ehemalige Bundeshauptstadt mit flottem, flachem Profil." },
+  { id:14, name:"Uniper Düsseldorf Marathon", city:"Düsseldorf", lat:51.2277, lng:6.7735, date:"2026-04-26", types:["Marathon","Halbmarathon","Staffel"], distances:["42,2 km","21,1 km","Staffel"], price:"ab 79 €", participants:"~14.000", website:"https://www.uniper-duesseldorfmarathon.de", desc:"Schneller Kurs entlang der Rheinpromenade und durch die Altstadt – die längste Theke der Welt feuert an." },
+  { id:15, name:"Baden-Marathon Karlsruhe", city:"Karlsruhe", lat:49.0069, lng:8.4037, date:"2026-09-20", types:["Marathon","Halbmarathon","10 km"], distances:["42,2 km","21,1 km","10 km"], price:"ab 62 €", participants:"~7.000", website:"https://www.badenmarathon.de", desc:"Lauf durch den Schlossgarten und die Fächerstadt mit familiärer Atmosphäre." },
+  { id:16, name:"swb-Marathon Bremen", city:"Bremen", lat:53.0793, lng:8.8017, date:"2026-09-13", types:["Marathon","Halbmarathon","10 km"], distances:["42,2 km","21,1 km","10 km"], price:"ab 68 €", participants:"~6.500", website:"https://swb-marathon.com", desc:"Weserlauf mit Start & Ziel auf dem Marktplatz vor dem historischen Rathaus. 2026 vorgezogen auf September wegen der Einheitsfeiern am 3. Oktober in Bremen." },
+  { id:17, name:"Volksbank Münster Marathon", city:"Münster", lat:51.9607, lng:7.6261, date:"2026-09-13", types:["Marathon","Halbmarathon","Staffel"], distances:["42,2 km","21,1 km","Staffel"], price:"ab 70 €", participants:"~10.000", website:"https://www.volksbank-muenster-marathon.de", desc:"Fahrradstadt-Feeling: flacher Kurs durch die Altstadt und um den Aasee." },
+  { id:18, name:"Westenergie Marathon – Rund um den Baldeneysee", city:"Essen", lat:51.4032, lng:7.0453, date:"2026-10-11", types:["Marathon","Halbmarathon"], distances:["42,2 km","17 km"], price:"ab 35 €", participants:"~4.000", website:"https://westenergie-marathon.de", desc:"Deutschlands ältester durchgehend ausgetragener Marathon (seit 1963) – Landschaftslauf komplett um den Baldeneysee." },
+  { id:19, name:"SportScheck RUN Nürnberg", city:"Nürnberg", lat:49.4521, lng:11.0767, date:"2026-10-25", types:["Halbmarathon","10 km"], distances:["21,1 km","10 km","6 km"], price:"ab 32 €", participants:"~7.000", website:"https://www.sportscheck.com/erlebnisse/run/", desc:"Größte Breitensport-Veranstaltung Nordbayerns – Start & Ziel auf dem Nürnberger Hauptmarkt rund um die Kaiserburg." },
+  { id:20, name:"Kiel.Lauf", city:"Kiel", lat:54.3233, lng:10.1394, date:"2026-09-13", types:["Halbmarathon","10 km"], distances:["21,1 km","10 km"], price:"ab 30 €", participants:"~10.000", website:"https://www.kiellauf.de", desc:"Maritimer Lauf rund um den Kleinen Kiel mit Streckenabschnitt direkt an der Kieler Förde." },
+  { id:21, name:"Magdeburg Marathon", city:"Magdeburg", lat:52.1205, lng:11.6276, date:"2026-10-04", types:["Marathon","Halbmarathon","10 km"], distances:["42,2 km","21,1 km","10 km"], price:"ab 58 €", participants:"~4.500", website:"https://www.magdeburg-marathon.eu", desc:"Elbelauf durch die Ottostadt mit Blick auf den Dom." },
+  { id:22, name:"Sparkasse 3-Länder-Marathon", city:"Lindau (Bodensee)", lat:47.5460, lng:9.6835, date:"2026-10-11", types:["Marathon","Halbmarathon","10 km","5 km"], distances:["42,2 km","21,1 km","10 km","5 km"], price:"ab 40 €", participants:"~6.000", website:"https://www.sparkasse-3-laender-marathon.at", desc:"Strecke entlang der Lindauer Hafenpromenade nach Bregenz – durch drei Länder: Deutschland, Österreich und die Schweiz." },
+  { id:23, name:"hella marathon nacht rostock", city:"Rostock", lat:54.0887, lng:12.1400, date:"2026-08-01", types:["Marathon","Halbmarathon"], distances:["42,2 km","21,1 km","7 km"], price:"ab 45 €", participants:"~4.000", website:"https://www.rostocker-marathon-nacht.com", desc:"Nachtlauf mit maritimem Flair durch die Hansestadt an der Warnow – Start abends um 18 Uhr." },
+];
+
+// Distanz-Kategorien für die Chips
+const TYPE_ORDER = ["Alle","5 km","10 km","Halbmarathon","Marathon","Ultra","Staffel"];
+
+let userPos = { lat: 51.1657, lng: 10.4515 }; // Fallback: geografische Mitte Deutschlands
+let activeType = "Alle";
+let map, userMarker, radiusCircle;
+let eventMarkers = [];
+
+// ---------- Karte initialisieren ----------
+const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+let tileLayer;
+function tileUrlFor(isDark) {
+  return isDark
+    ? 'https://{s}.basemaps.cartocdn.com/rastertiles/dark_all/{z}/{x}/{y}{r}.png'
+    : 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png';
+}
+function initMap() {
+  map = L.map('map', { zoomControl: false }).setView([userPos.lat, userPos.lng], 6);
+  tileLayer = L.tileLayer(tileUrlFor(darkQuery.matches), {
+    attribution: '&copy; OpenStreetMap &copy; CARTO', subdomains: 'abcd', maxZoom: 20
+  }).addTo(map);
+  L.control.zoom({ position: 'topright' }).addTo(map);
+  drawUser();
+}
+darkQuery.addEventListener('change', e => {
+  if (!map) return;
+  map.removeLayer(tileLayer);
+  tileLayer = L.tileLayer(tileUrlFor(e.matches), {
+    attribution: '&copy; OpenStreetMap &copy; CARTO', subdomains: 'abcd', maxZoom: 20
+  }).addTo(map);
+  tileLayer.bringToBack();
+});
+
+function drawUser() {
+  if (userMarker) map.removeLayer(userMarker);
+  if (radiusCircle) map.removeLayer(radiusCircle);
+  const icon = L.divIcon({ className:'', html:'<div class="pin me"></div>', iconSize:[20,20], iconAnchor:[10,10] });
+  userMarker = L.marker([userPos.lat, userPos.lng], { icon }).addTo(map);
+  radiusCircle = L.circle([userPos.lat, userPos.lng], {
+    radius: currentRadius()*1000, color:'#2563eb', weight:1, fillColor:'#2563eb', fillOpacity:.06
+  }).addTo(map);
+}
+
+// ---------- Distanz (Haversine) ----------
+function distKm(a, b) {
+  const R = 6371, toRad = x => x*Math.PI/180;
+  const dLat = toRad(b.lat-a.lat), dLng = toRad(b.lng-a.lng);
+  const s = Math.sin(dLat/2)**2 + Math.cos(toRad(a.lat))*Math.cos(toRad(b.lat))*Math.sin(dLng/2)**2;
+  return R*2*Math.atan2(Math.sqrt(s), Math.sqrt(1-s));
+}
+function currentRadius() { return parseInt(document.getElementById('radius').value, 10); }
+
+// ---------- Rendern ----------
+function fmtDate(iso) {
+  const d = new Date(iso), m = ["Jan","Feb","Mär","Apr","Mai","Jun","Jul","Aug","Sep","Okt","Nov","Dez"];
+  const wd = ["So","Mo","Di","Mi","Do","Fr","Sa"];
+  return {
+    day: d.getDate(), mon: m[d.getMonth()], wd: wd[d.getDay()],
+    full: d.toLocaleDateString('de-DE', {weekday:'long', day:'numeric', month:'long', year:'numeric'})
+  };
+}
+
+function getFiltered() {
+  const r = currentRadius();
+  return EVENTS.map(e => ({...e, _d: distKm(userPos, e)}))
+    .filter(e => e._d <= r)
+    .filter(e => activeType === "Alle" || e.types.includes(activeType))
+    .sort((a,b) => a._d - b._d);
+}
+
+function render() {
+  const events = getFiltered();
+  document.getElementById('count').textContent = events.length;
+  document.getElementById('sheetHead').textContent =
+    events.length ? `${events.length} Event${events.length>1?'s':''} im Umkreis von ${currentRadius()} km` : '';
+
+  // Marker
+  eventMarkers.forEach(m => map.removeLayer(m));
+  eventMarkers = [];
+  events.forEach(e => {
+    const icon = L.divIcon({ className:'', html:'<div class="pin"><span>🏃</span></div>', iconSize:[30,30], iconAnchor:[15,30] });
+    const m = L.marker([e.lat, e.lng], { icon }).addTo(map).on('click', () => openDetail(e.id));
+    eventMarkers.push(m);
+  });
+
+  // Liste
+  const list = document.getElementById('list');
+  if (!events.length) {
+    list.innerHTML = '<div class="empty"><span class="ico">🗺️</span>Keine Events im gewählten Umkreis.<br>Erhöhe den Radius oder ändere den Filter.</div>';
+    return;
+  }
+  list.innerHTML = events.map((e, i) => {
+    const d = fmtDate(e.date);
+    return `<div class="event" style="animation-delay:${Math.min(i*30,240)}ms" onclick="openDetail(${e.id})">
+      <div class="date-badge"><div class="wd">${d.wd}</div><div class="d">${d.day}</div><div class="m">${d.mon}</div></div>
+      <div class="info">
+        <div class="name">${e.name}</div>
+        <div class="meta">${e.city} · ${e.distances.join(' / ')}</div>
+      </div>
+      <div class="dist">${Math.round(e._d)} km<span class="arrow">›</span></div>
+    </div>`;
+  }).join('');
+}
+
+// ---------- Detailansicht ----------
+function openDetail(id) {
+  const e = EVENTS.find(x => x.id === id);
+  const d = fmtDate(e.date);
+  document.getElementById('detail').innerHTML = `
+    <button class="close" onclick="closeDetail()">×</button>
+    <h2>${e.name}</h2>
+    <div class="sub">📍 ${e.city} · ${Math.round(distKm(userPos,e))} km entfernt</div>
+    <div class="stats">
+      <div class="stat"><span class="ico">📅</span><div class="k">Datum</div><div class="v">${d.wd}, ${d.day}. ${d.mon}</div></div>
+      <div class="stat"><span class="ico">👥</span><div class="k">Teilnehmer</div><div class="v">${e.participants}</div></div>
+      <div class="stat"><span class="ico">🏅</span><div class="k">Distanzen</div><div class="v">${e.distances.join(', ')}</div></div>
+      <div class="stat"><span class="ico">💶</span><div class="k">Startgeld</div><div class="v">${e.price}</div></div>
+    </div>
+    <div class="tags">${e.distances.map(x=>`<span class="tag">${x}</span>`).join('')}</div>
+    <div class="desc">${e.desc}</div>
+    <a class="btn" href="${e.website}" target="_blank" rel="noopener">Zur Anmeldung & Website →</a>
+  `;
+  document.getElementById('overlay').classList.add('show');
+  map.setView([e.lat, e.lng], 11, { animate: true });
+}
+function closeDetail() { document.getElementById('overlay').classList.remove('show'); }
+document.getElementById('overlay').addEventListener('click', ev => { if (ev.target.id === 'overlay') closeDetail(); });
+
+// ---------- Filter-Chips ----------
+function buildChips() {
+  const c = document.getElementById('typeChips');
+  c.innerHTML = TYPE_ORDER.map(t => `<div class="chip ${t===activeType?'active':''}" data-t="${t}">${t}</div>`).join('');
+  c.querySelectorAll('.chip').forEach(ch => ch.addEventListener('click', () => {
+    activeType = ch.dataset.t;
+    buildChips(); render();
+  }));
+}
+
+// ---------- Radius-Slider ----------
+const radiusInput = document.getElementById('radius');
+function updateSliderFill() {
+  const min = +radiusInput.min, max = +radiusInput.max;
+  const pct = ((currentRadius()-min)/(max-min))*100;
+  radiusInput.style.setProperty('--pct', pct + '%');
+}
+radiusInput.addEventListener('input', () => {
+  document.getElementById('radiusVal').textContent = currentRadius() + ' km';
+  updateSliderFill();
+  if (radiusCircle) radiusCircle.setRadius(currentRadius()*1000);
+});
+radiusInput.addEventListener('change', render);
+updateSliderFill();
+
+// ---------- Bottom Sheet: Auf-/Zuklappen ----------
+const sheetEl = document.getElementById('sheet');
+const locateBtn = document.getElementById('locateBtn');
+function toggleSheet(force) {
+  const expand = force !== undefined ? force : !sheetEl.classList.contains('expanded');
+  sheetEl.classList.toggle('expanded', expand);
+  locateBtn.classList.toggle('up', expand);
+}
+document.getElementById('gripArea').addEventListener('click', () => toggleSheet());
+document.getElementById('sheetHead').addEventListener('click', () => toggleSheet());
+
+// Sheet darf nie unter die schwebende Topbar reichen
+const topbarEl = document.querySelector('.topbar');
+function syncTopbarHeight() {
+  document.documentElement.style.setProperty('--topbar-h', topbarEl.offsetHeight + 'px');
+}
+new ResizeObserver(syncTopbarHeight).observe(topbarEl);
+syncTopbarHeight();
+
+// ---------- Standort ----------
+document.getElementById('locateBtn').addEventListener('click', () => {
+  if (!navigator.geolocation) { alert('Standort wird nicht unterstützt.'); return; }
+  navigator.geolocation.getCurrentPosition(
+    p => {
+      userPos = { lat: p.coords.latitude, lng: p.coords.longitude };
+      drawUser(); map.setView([userPos.lat, userPos.lng], 9); render();
+    },
+    () => alert('Standort konnte nicht ermittelt werden. Es wird die Kartenmitte verwendet.'),
+    { enableHighAccuracy: true, timeout: 8000 }
+  );
+});
+
+// ---------- Start ----------
+initMap();
+buildChips();
+render();
+// Standort direkt beim Laden versuchen
+if (navigator.geolocation) {
+  navigator.geolocation.getCurrentPosition(p => {
+    userPos = { lat: p.coords.latitude, lng: p.coords.longitude };
+    drawUser(); map.setView([userPos.lat, userPos.lng], 9); render();
+  }, () => {}, { timeout: 6000 });
+}
+</script>
+</body>
+</html>
